@@ -168,6 +168,13 @@ target_compile_definitions(OpenSteamTool PRIVATE
     $<$<CONFIG:Debug>:OPENSTEAMTOOL_LOGGING_ENABLED>
 )
 
+# Sources are UTF-8 (box-drawing chars in comments); MSVC otherwise reads them
+# in the system code page (936) and misparses tokens. Keep it explicit for all
+# configs (Debug used to inherit /utf-8 from spdlog, Release did not).
+if(MSVC)
+    target_compile_options(OpenSteamTool PRIVATE /utf-8)
+endif()
+
 # ---------------------------------------------------------------------------
 # dwmapi.dll hijack — small loader DLL placed alongside Steam.
 # ---------------------------------------------------------------------------

@@ -97,7 +97,12 @@ namespace {
         bool result = oCheckAppOwnership(pObj, appId, pOwn);
         TryInitFakeLicenseOnce();
 
-        if (LuaConfig::HasDepot(appId,false)) {
+        const bool luaDepot = LuaConfig::HasDepot(appId, false);
+        LOG_PACKAGE_DEBUG("CheckAppOwnership(appId={}) result={} luaDepot={} existInPkg={} pkgId={}",
+                          appId, result, luaDepot, pOwn ? pOwn->ExistInPackageNums : -1,
+                          pOwn ? (int)pOwn->PackageId : -1);
+
+        if (luaDepot) {
             if (result && pOwn->ExistInPackageNums > 1) {
                 // Actually owned — record so HasDepot excludes it going forward
                 LuaConfig::MarkOwned(appId);

@@ -21,3 +21,6 @@ build/
 
 # DLLs (keep only source files)
 !.deps/**/*.dll
+
+# Local workspace (docs, build artifacts, work files)
+/workspace/

@@ -208,12 +208,18 @@ using KeyValuesSystemSteam_t = IKeyValuesSystem* (*)();
 
 struct CNetPacket
 {
-	HCONNECTION m_hConnection;
-	uint8* m_pubData;
-	uint32 m_cubData;
-	int32 m_cRef;
-	uint8* m_pubNetworkBuffer;
-	CNetPacket* m_pNext;
+	// Real layout (verified by disassembling RecvPkt's packet walker in
+	// steamclient64.dll): vptr first, then all fields shift +0x8 from the old
+	// assumption. Reading m_pubData/m_cubData at the old offsets yielded a
+	// connection handle / raw pointer, so every inbound packet was rejected
+	// as an invalid frame and manifest responses were never intercepted.
+	void* m_vptr;                 // vtable
+	HCONNECTION m_hConnection;    // +0x08
+	uint8* m_pubData;             // +0x10
+	uint32 m_cubData;             // +0x18
+	int32 m_cRef;                 // +0x1C
+	uint8* m_pubNetworkBuffer;    // +0x20
+	CNetPacket* m_pNext;          // +0x28
 };
 
 struct MsgHdr

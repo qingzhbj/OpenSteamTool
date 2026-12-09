@@ -16,6 +16,8 @@
 
 #include "steam_messages.pb.h"
 
+#include <excpt.h>   // SEH (__try/__except) guard for UnpackRaw
+
 // ════════════════════════════════════════════════════════════════
 //  Shared infrastructure
 // ════════════════════════════════════════════════════════════════
@@ -69,7 +71,20 @@ namespace {
             return false;
         }
         const MsgHdr* hdr = reinterpret_cast<const MsgHdr*>(data);
-        if (!(hdr->eMsg & kMsgHdrProtoFlag)) goto fail;
+
+        // Steam has been observed handing us frames whose buffer is a dangling
+        // or unmapped pointer (READ AV while probing eMsg). The guard above
+        // cannot catch that (the pointer is non-null), so probe the header
+        // under SEH: a corrupt frame is passed through untouched instead of
+        // taking the whole Steam process down.
+        __try {
+            if (!(hdr->eMsg & kMsgHdrProtoFlag)) goto fail;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            static int s_avCount = 0;
+            if (s_avCount++ < 5)
+                LOG_NETPACKET_ERROR("UnpackRaw: invalid frame buffer (access violation probing header, size={}); frame passed through", size);
+            goto fail;
+        }
 
         eMsg  = static_cast<EMsg>(hdr->eMsg & ~kMsgHdrProtoFlag);
         cbHdr = hdr->headerLength;
@@ -501,6 +516,11 @@ namespace Hooks_NetPacket_Manifest {
             return false;
         }
         if (!req.has_depot_id() || !req.has_manifest_id()) return false;
+
+        LOG_MANIFEST_DEBUG("GetManifestRequestCode send: depot={} gid={} app_id={} tracked={}",
+                            req.depot_id(), req.manifest_id(),
+                            req.has_app_id() ? req.app_id() : 0,
+                            LuaConfig::HasDepot(req.depot_id()));
         if (!LuaConfig::HasDepot(req.depot_id())) return false;
 
         CMsgProtoBufHeader hdr;
@@ -1318,6 +1338,10 @@ namespace {
 
     HOOK_FUNC(RecvPkt, void*, void* pThis, CNetPacket* pPacket)
     {
+        LOG_NETPACKET_DEBUG("RecvPkt enter (packet={} size={})",
+                            fmt::ptr(pPacket),
+                            pPacket ? pPacket->m_cubData : 0);
+
         Hooks_NetPacket_RichPresence::TryInject(
             pThis, pPacket,
             [](void* pT, CNetPacket* pP) -> bool { return oRecvPkt(pT, pP) != nullptr; });
