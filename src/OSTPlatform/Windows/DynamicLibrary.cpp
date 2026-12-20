@@ -69,10 +69,15 @@ DWORD GetSystemDirectoryThunk(DWORD capacity, wchar_t* buffer) {
 
 } // namespace
 
+namespace {
+uint32_t g_lastLoadError = 0;
+}
+
 ModuleHandle Load(const std::filesystem::path& path) {
     ModuleHandle module = reinterpret_cast<ModuleHandle>(LoadLibraryW(path.wstring().c_str()));
+    g_lastLoadError = module ? 0 : GetLastError();   // capture immediately — logging below clobbers last-error
     if (!module) {
-        OSTP_LOG_WARN("LoadLibraryW('{}') failed (error={})", path.string(), GetLastError());
+        OSTP_LOG_WARN("LoadLibraryW('{}') failed (error={})", path.string(), g_lastLoadError);
     }
     return module;
 }
@@ -105,7 +110,7 @@ void* GetSymbol(ModuleHandle module, uint16_t ordinal) {
 }
 
 uint32_t GetLastErrorCode() {
-    return GetLastError();
+    return g_lastLoadError;
 }
 
 std::string GetCurrentDirectoryPath() {

@@ -10,11 +10,26 @@
 #include "OSTPlatform/include/Thread.h"
 
 #include <windows.h>
+#include <filesystem>
 
 // prepare key runtime paths.
-bool InitializeSteamComponents()
+// The proxy DLL (dwmapi.dll) is planted next to the Steam binaries, so the
+// directory of *our own module* is always the Steam root — regardless of how
+// Steam was launched (process CWD may point anywhere). Fall back to CWD only
+// if the module path cannot be resolved.
+static std::string ResolveSteamInstallPath(OSTPlatform::DynamicLibrary::ModuleHandle selfModule)
 {
-    const std::string steamInstallPath = OSTPlatform::DynamicLibrary::GetCurrentDirectoryPath();
+    std::filesystem::path moduleDir =
+        OSTPlatform::DynamicLibrary::GetModuleDirectory(selfModule);
+    if (!moduleDir.empty() && moduleDir != std::filesystem::path(".")) {
+        return moduleDir.string();
+    }
+    return OSTPlatform::DynamicLibrary::GetCurrentDirectoryPath();
+}
+
+bool InitializeSteamComponents(OSTPlatform::DynamicLibrary::ModuleHandle selfModule)
+{
+    const std::string steamInstallPath = ResolveSteamInstallPath(selfModule);
     if (steamInstallPath.empty()) {
         return false;
     }
@@ -33,11 +48,27 @@ bool InitializeSteamComponents()
     }
     LOG_INFO("Loaded steamclient64.dll from {}", SteamclientPath);
     
-    ui_hModule = OSTPlatform::DynamicLibrary::Load(SteamUIPath);
+    // steamui.dll: steam.exe loads it itself during its own startup (it is
+    // mapped from D:\Steam\steamui.dll). A direct LoadLibraryW from our init
+    // thread can fail with ERROR_BAD_EXE_FORMAT (193) depending on loader
+    // state, so wait for steam.exe to map it and adopt that module instead.
+    ui_hModule = nullptr;
+    for (int attempt = 0; attempt < 60 && !ui_hModule; attempt++) {
+        ui_hModule = OSTPlatform::DynamicLibrary::GetLoaded("steamui.dll");
+        if (!ui_hModule) Sleep(500);
+    }
+    if (!ui_hModule) {
+        // Last resort: try a direct load (e.g. steamui was never loaded by
+        // this steam.exe instance).
+        ui_hModule = OSTPlatform::DynamicLibrary::Load(SteamUIPath);
+    }
     if(!ui_hModule) {
-        LOG_ERROR("Load failed for steamui.dll: err={}", OSTPlatform::DynamicLibrary::GetLastErrorCode());
+        LOG_ERROR("Load failed for steamui.dll: path={} err={}",
+                  SteamUIPath, OSTPlatform::DynamicLibrary::GetLastErrorCode());
         return false;
     }
+    LOG_INFO("steamui.dll module acquired: {}",
+             ui_hModule ? "ok" : "null");
     return true;
 }
 
@@ -48,7 +79,7 @@ static uint32_t InitThread(OSTPlatform::DynamicLibrary::ModuleHandle selfModule)
     Log::Init(selfModule);
     LOG_INFO("OpenSteamTool init thread started");
 
-    if (!InitializeSteamComponents()) {
+    if (!InitializeSteamComponents(selfModule)) {
         LOG_ERROR("InitializeSteamComponents failed");
         return 1;
     }
@@ -94,12 +125,14 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD dwReason, PVOID pvReserved)
 {
     if (dwReason == DLL_PROCESS_ATTACH)
     {
+    {
         DisableThreadLibraryCalls(hModule);
         // Hand off all real work to a worker thread to avoid running file I/O,
         // module loading and detour transactions under the loader lock.
         OSTPlatform::Thread::StartDetached([module = reinterpret_cast<OSTPlatform::DynamicLibrary::ModuleHandle>(hModule)] {
             return InitThread(module);
         });
+    }
     }
     else if (dwReason == DLL_PROCESS_DETACH)
     {

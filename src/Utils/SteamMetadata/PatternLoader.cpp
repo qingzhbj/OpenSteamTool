@@ -272,20 +272,23 @@ void ReportMissingFunctions()
 {
     if (g_missingFunctions.empty()) return;
 
-    // Build the list
-    std::string list;
+    // Per-function misses are a normal, graceful-degradation case when Steam
+    // ships a newer build than the upstream signature repository covers: the
+    // affected hooks are simply skipped while every other hook keeps working.
+    // Showing a modal MessageBox for this interrupted the user every launch
+    // and was frequently mistaken for a fatal error (it is not).
+    //
+    // A genuinely broken setup — a whole module's signature file missing — is
+    // already reported by ShowDownloadFailedPopup() in Load(), and such
+    // modules are tracked in g_failedModules so their dependents never reach
+    // this list. So log the degraded functions with full detail (traceable in
+    // main.log) instead of popping a dialog.
     for (const auto& name : g_missingFunctions)
-        list += "  - " + name + "\n";
+        LOG_WARN("PatternLoader: hook '{}' unavailable in this Steam build; "
+                 "degraded gracefully (no dialog)", name);
+    LOG_INFO("PatternLoader: {} hook(s) degraded gracefully this session",
+             g_missingFunctions.size());
     g_missingFunctions.clear();
-
-    SteamDiagnostics::ShowWarning(
-        "OpenSteamTool - Missing Signatures",
-        "OpenSteamTool: some functions could not be located.\n\n"
-        "The following functions were not found in the signature file:\n" +
-        list +
-        "\nHooks for these functions are disabled for this session.\n\n"
-        "Please report this at:\n"
-        "https://github.com/OpenSteam001/OpenSteamTool/issues");
 }
 
 } // namespace PatternLoader

@@ -145,6 +145,10 @@ add_library(OpenSteamTool SHARED
 
     # protobuf generated sources (full in Debug, lite in Release)
     "${PROTO_GEN_DIR}/steam_messages.pb.cc"
+
+    # Version resource — SteamUI.dll rejects DLLs in the app directory without
+    # version info (adware-blocklist check: "no version info on system DLLs").
+    version.rc
 )
 
 # Header search path — per-config include directory
@@ -180,6 +184,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(dwmapi SHARED
     dwmapi/dwmapi.cpp
+    dwmapi/dwmapi.rc
 )
 
 # ---------------------------------------------------------------------------
@@ -188,4 +193,20 @@ add_library(dwmapi SHARED
 add_library(xinput1_4 SHARED
     xinput1_4/xinput1_4.cpp
     xinput1_4/xinput1_4.def
+    xinput1_4/xinput1_4.rc
 )
+
+# ---------------------------------------------------------------------------
+# version.dll hijack — PRIMARY loader DLL placed alongside Steam.
+# steam.exe imports VerQueryValueW from VERSION.dll, so it is mapped early and
+# reliably, before steamui.dll is loaded/relocated. The dwmapi.dll hijack used
+# previously injects during steamui.dll's own import resolution and corrupts
+# its hooks on reload (0xc0000005 in steamui.dll_unloaded / "VGUI_Setup failed").
+# dwmapi.dll is now a pure proxy; version.dll is the sole injection point.
+# ---------------------------------------------------------------------------
+add_library(version_proxy SHARED
+    version/version.cpp
+    version/version.def
+    version/version_proxy.rc
+)
+set_target_properties(version_proxy PROPERTIES OUTPUT_NAME "version")

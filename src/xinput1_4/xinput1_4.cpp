@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <cstring>
 #include <string>
+#include <cstdio>
 
 // ─── 1. Real XInput Function Pointers ───────────────────────────
 static HMODULE g_hRealXInput = nullptr;
@@ -127,16 +128,15 @@ BOOL OpenSteamToolLoad() {
         exeName = exeName ? exeName + 1 : exePath;
         if (_stricmp(exeName, "steam.exe") != 0) return TRUE;
     }
-    return LoadLibraryA("OpenSteamTool.dll") != NULL;
+    HMODULE h = LoadLibraryA("OpenSteamTool.dll");
+    return h != NULL;
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD dwReason, PVOID pvReserved) {
-    switch (dwReason) {
-    case DLL_PROCESS_ATTACH:
+    if (dwReason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
         LoadRealXInput();
         if (!OpenSteamToolLoad()) return FALSE;
-        break;
     }
     return TRUE;
 }
