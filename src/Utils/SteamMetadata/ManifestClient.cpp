@@ -80,10 +80,12 @@ namespace ManifestClient {
 
     // ── fetch ─────────────────────────────────────────────────────
 
-    static bool FetchActive(uint64_t gid, uint64_t* outCode) {
-        const Provider& p = *g_active;
-        const Config::ManifestTimeouts timeouts = Config::GetManifestTimeouts();
-
+    // Query one provider for the manifest request code. Returns true only on a
+    // 200 whose body parses to a non-zero code — a literal 0 is treated as a miss
+    // so we keep falling through to the next backend instead of handing Steam a
+    // code it will reject (which surfaces as "no internet connection").
+    static bool FetchOne(const Provider& p, uint64_t gid, uint64_t* outCode,
+                         const Config::ManifestTimeouts& timeouts) {
         char urlLog[256];
         std::snprintf(urlLog, sizeof(urlLog), p.urlTemplate, gid);
 
@@ -101,7 +103,28 @@ namespace ManifestClient {
         LOG_MANIFEST_INFO("Manifest {} status={} gid={}", p.name, r.status, gid);
 
         if (!r.ok || r.status != 200) return false;
-        return p.parse(r.body, outCode);
+        uint64_t code = 0;
+        if (!p.parse(r.body, &code) || code == 0) return false;
+        *outCode = code;
+        return true;
+    }
+
+    // Called with g_mutex already held (from FetchManifestRequestCode).
+    static bool FetchActive(uint64_t gid, uint64_t* outCode) {
+        const Config::ManifestTimeouts timeouts = Config::GetManifestTimeouts();
+        const Provider* preferred = g_active;
+
+        // Pass 1: the configured/last-working provider first.
+        if (FetchOne(*preferred, gid, outCode, timeouts)) { g_active = preferred; return true; }
+
+        // Pass 2: fall through every other provider so a single dead backend
+        // (403/500/unreachable) can never break depot downloads. The first one
+        // that answers becomes sticky.
+        for (const auto& p : kProviders) {
+            if (&p == preferred) continue;
+            if (FetchOne(p, gid, outCode, timeouts)) { g_active = &p; return true; }
+        }
+        return false;
     }
 
     // ── public ────────────────────────────────────────────────────
