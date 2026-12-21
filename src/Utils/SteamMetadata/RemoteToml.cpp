@@ -14,11 +14,11 @@ namespace RemoteToml {
 
 namespace {
     constexpr const char* kGithubTemplate =
-        "https://raw.githubusercontent.com/OpenSteam001/steam-monitor/"
-        "{channel}/{component}/{sha256}.toml";
+        "https://raw.githubusercontent.com/qingzhbj/OpenSteamtoolData/"
+        "main/{channel}/{component}/{sha256}.toml";
     constexpr const char* kJsdelivrTemplate =
-        "https://cdn.jsdelivr.net/gh/OpenSteam001/steam-monitor@"
-        "{channel}/{component}/{sha256}.toml";
+        "https://cdn.jsdelivr.net/gh/qingzhbj/OpenSteamtoolData@"
+        "main/{channel}/{component}/{sha256}.toml";
 
     static bool HasPlaceholder(std::string_view text, std::string_view placeholder)
     {
@@ -101,7 +101,37 @@ Result Fetch(const Request& request)
                  request.channel, request.component, cacheDir.string(), mkdirEc.message());
     }
 
-    // 3. Try remote (mirror chain with early-out on 404).
+    // 3. Local cache first — this is a self-maintained data source, so a
+    //    previously fetched copy for this exact DLL SHA is authoritative
+    //    enough to use directly: startup stays instant and works fully offline,
+    //    and we never stall on a slow/unreachable mirror. Re-fetch only when the
+    //    SHA has no cache yet (i.e. a brand-new Steam build) or the cached file
+    //    is empty/corrupt.
+    //    NOTE: because the cache is keyed by DLL SHA, if the cloud TOML for an
+    //    already-cached SHA is later corrected, a client keeps its old copy
+    //    until that file is deleted. Deleting <sha>.toml forces a re-fetch.
+    if (fs::exists(cachePath)) {
+        std::ifstream ifs(cachePath, std::ios::binary);
+        if (ifs) {
+            std::string buf((std::istreambuf_iterator<char>(ifs)),
+                             std::istreambuf_iterator<char>());
+            if (!buf.empty()) {
+                LOG_INFO("RemoteToml({}/{}): using local cache {}",
+                         request.channel, request.component, cachePathText);
+                out.body = std::move(buf);
+                out.ok = true;
+                out.fromCache = true;
+                return out;
+            }
+            LOG_WARN("RemoteToml({}/{}): cache file empty, re-fetching: {}",
+                     request.channel, request.component, cachePathText);
+        } else {
+            LOG_WARN("RemoteToml({}/{}): could not open cache file: {}",
+                     request.channel, request.component, cachePathText);
+        }
+    }
+
+    // 4. Cache miss → fetch from remote (mirror chain, early-out on 404).
     const std::vector<std::string> urlTemplates = BuildUrlTemplates();
     OSTPlatform::Http::Result http;
     std::string lastUrl;
@@ -128,7 +158,7 @@ Result Fetch(const Request& request)
         }
     }
 
-    // 4. Remote OK → write cache, return body.
+    // 5. Remote OK → seed the cache, return body.
     if (http.ok && http.status == 200 && !http.body.empty()) {
         std::ofstream ofs(cachePath, std::ios::binary);
         if (ofs) {
@@ -145,32 +175,7 @@ Result Fetch(const Request& request)
         return out;
     }
 
-    // 5. Remote failed → fall back to whatever is cached for this exact SHA.
-    if (fs::exists(cachePath)) {
-        LOG_WARN("RemoteToml({}/{}): remote failed (last URL {} HTTP {}); "
-                 "falling back to local cache {}",
-                 request.channel, request.component,
-                 lastUrl.empty() ? "<none>" : lastUrl, http.status, cachePathText);
-
-        std::ifstream ifs(cachePath, std::ios::binary);
-        if (ifs) {
-            std::string buf((std::istreambuf_iterator<char>(ifs)),
-                             std::istreambuf_iterator<char>());
-            if (!buf.empty()) {
-                out.body = std::move(buf);
-                out.ok = true;
-                out.fromCache = true;
-                return out;
-            }
-            LOG_WARN("RemoteToml({}/{}): cache file empty: {}",
-                     request.channel, request.component, cachePathText);
-        } else {
-            LOG_WARN("RemoteToml({}/{}): could not open cache file: {}",
-                     request.channel, request.component, cachePathText);
-        }
-    }
-
-    // 6. Total failure — caller handles popup / degraded mode.
+    // 6. No cache, no remote — caller handles popup / degraded mode.
     LOG_WARN("RemoteToml({}/{}): no source available (last URL: {} HTTP {})",
              request.channel, request.component,
              lastUrl.empty() ? "<none>" : lastUrl, http.status);
