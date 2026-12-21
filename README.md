@@ -101,7 +101,6 @@ The `extract_tickets` tool dumps the `AppTicket` and `ETicket` hex strings you n
 ## Usage
 1. Run `build.bat` from the project root to build the project.
 2. Copy generated `version.dll`, `xinput1_4.dll` and `OpenSteamTool.dll` to the Steam root directory.
-   > **Do not deploy `dwmapi.dll`.** `steam.exe` imports `VerQueryValueW` from `VERSION.dll`, so `version.dll` is the reliable, primary injection point (mapped before `steamui.dll` loads). Injecting from `dwmapi.dll` happens during `steamui.dll`'s own import resolution; the hook is overwritten when `steamui.dll` reloads, causing `0xc0000005` / `VGUI_Setup failed`. `version.dll` is now the sole injection point; `dwmapi.dll` is built only as a pure proxy for backwards compatibility and must not be placed in the Steam folder.
 3. Create Lua directory (for example `C:\steam\config\lua`) and place Lua scripts there. The DLL will automatically load and execute them.
 4. Lua example:
 ```lua
@@ -261,8 +260,8 @@ build.bat
 ```
 
 ### Output
-- Debug: `build/Debug/OpenSteamTool.dll`, `build/Debug/version.dll`, `build/Debug/xinput1_4.dll` (also `dwmapi.dll`, pure proxy — not for deployment)
-- Release: `build/Release/OpenSteamTool.dll`, `build/Release/version.dll`, `build/Release/xinput1_4.dll` (also `dwmapi.dll`, pure proxy — not for deployment)
+- Debug: `build/Debug/OpenSteamTool.dll`, `build/Debug/version.dll`, `build/Debug/xinput1_4.dll`
+- Release: `build/Release/OpenSteamTool.dll`, `build/Release/version.dll`, `build/Release/xinput1_4.dll`
 
 ## Disclaimer
 This project is provided for research and educational purposes only. You are responsible for complying with local laws, platform terms of service, and software licenses.

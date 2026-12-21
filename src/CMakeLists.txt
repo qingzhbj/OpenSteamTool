@@ -180,14 +180,6 @@ if(MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# dwmapi.dll hijack — small loader DLL placed alongside Steam.
-# ---------------------------------------------------------------------------
-add_library(dwmapi SHARED
-    dwmapi/dwmapi.cpp
-    dwmapi/dwmapi.rc
-)
-
-# ---------------------------------------------------------------------------
 # xinput1_4.dll hijack — secondary loader DLL placed alongside Steam.
 # ---------------------------------------------------------------------------
 add_library(xinput1_4 SHARED
@@ -199,10 +191,8 @@ add_library(xinput1_4 SHARED
 # ---------------------------------------------------------------------------
 # version.dll hijack — PRIMARY loader DLL placed alongside Steam.
 # steam.exe imports VerQueryValueW from VERSION.dll, so it is mapped early and
-# reliably, before steamui.dll is loaded/relocated. The dwmapi.dll hijack used
-# previously injects during steamui.dll's own import resolution and corrupts
-# its hooks on reload (0xc0000005 in steamui.dll_unloaded / "VGUI_Setup failed").
-# dwmapi.dll is now a pure proxy; version.dll is the sole injection point.
+# reliably, before steamui.dll is loaded/relocated. version.dll is the sole
+# injection point.
 # ---------------------------------------------------------------------------
 add_library(version_proxy SHARED
     version/version.cpp

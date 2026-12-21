@@ -3,13 +3,6 @@
 // steam.exe imports VerQueryValueW from VERSION.dll, so this DLL is mapped
 // into the process very early and reliably — before steamui.dll is loaded and
 // relocated. That makes it the correct injection point.
-//
-// The old dwmapi.dll hijack is NOT usable: SteamUI.dll imports
-// DwmSetWindowAttribute from dwmapi.dll, and injecting from there lands inside
-// steamui.dll's own import-resolution window. The hook gets overwritten when
-// steamui.dll is finalized/reloaded, producing 0xc0000005 in
-// steamui.dll_unloaded ("VGUI_Setup failed"). dwmapi.dll is therefore a pure
-// proxy with no injection, and version.dll is the sole injection point.
 
 #include <windows.h>
 #include <cstring>

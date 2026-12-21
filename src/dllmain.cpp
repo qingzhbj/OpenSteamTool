@@ -13,7 +13,7 @@
 #include <filesystem>
 
 // prepare key runtime paths.
-// The proxy DLL (dwmapi.dll) is planted next to the Steam binaries, so the
+// The proxy DLL (version.dll) is planted next to the Steam binaries, so the
 // directory of *our own module* is always the Steam root — regardless of how
 // Steam was launched (process CWD may point anywhere). Fall back to CWD only
 // if the module path cannot be resolved.
